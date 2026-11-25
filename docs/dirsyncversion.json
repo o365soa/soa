@@ -1,7 +1,22 @@
 [
     {
-        "Version": "2.6.3.0",
+        "Version": "2.6.92.0",
         "SupportEndDate": "\/Date(1914476400000)\/",
+        "SecurityUpdate":  true
+    },
+    {
+        "Version": "2.6.91.0",
+        "SupportEndDate": "\/Date(1821650400000)\/",
+        "SecurityUpdate":  false
+    },
+    {
+        "Version": "2.6.84.0",
+        "SupportEndDate": "\/Date(1821045600000)\/",
+        "SecurityUpdate":  true
+    },
+    {
+        "Version": "2.6.3.0",
+        "SupportEndDate": "\/Date(1814911200000)\/",
         "SecurityUpdate":  false
     },
     {
