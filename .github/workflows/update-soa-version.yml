@@ -1,0 +1,110 @@
+name: Update SOA Version
+
+on:
+  workflow_dispatch:
+    inputs:
+      current_version:
+        description: 'New SOA version (major.minor, e.g. 8.8)'
+        required: true
+        type: string
+      warning_days:
+        description: 'Days from today until WarningStartDate'
+        required: false
+        default: '4'
+        type: string
+      execution_end_days:
+        description: 'Days from today until ExecutionEndDate'
+        required: false
+        default: '7'
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-soa-version
+  cancel-in-progress: false
+
+jobs:
+  update-version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Update docs/soaversion.json
+        env:
+          CURRENT_VERSION: ${{ inputs.current_version }}
+          WARNING_DAYS: ${{ inputs.warning_days }}
+          EXECUTION_END_DAYS: ${{ inputs.execution_end_days }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $version = $env:CURRENT_VERSION.Trim()
+          if ($version -notmatch '^\d+\.\d+$') {
+            throw "Invalid current_version '$version'. Expected major.minor format (e.g. 8.8)."
+          }
+
+          $warningDaysText = $env:WARNING_DAYS.Trim()
+          $endDaysText = $env:EXECUTION_END_DAYS.Trim()
+          if ($warningDaysText -notmatch '^\d+$' -or $endDaysText -notmatch '^\d+$') {
+            throw "warning_days ('$warningDaysText') and execution_end_days ('$endDaysText') must be non-negative integers."
+          }
+
+          $warningDays = [int]$warningDaysText
+          $endDays = [int]$endDaysText
+          if ($endDays -lt $warningDays) {
+            throw "execution_end_days ($endDays) cannot be less than warning_days ($warningDays)."
+          }
+
+          $now = [DateTimeOffset]::UtcNow
+          $warningDate = $now.AddDays($warningDays)
+          $endDate = $now.AddDays($endDays)
+
+          $lines = @(
+            '['
+            '    {'
+            "        `"CurrentVersion`": `"$version`","
+            "        `"WarningStartDate`": `"\/Date($($warningDate.ToUnixTimeMilliseconds()))\/`","
+            "        `"ExecutionEndDate`": `"\/Date($($endDate.ToUnixTimeMilliseconds()))\/`""
+            '    }'
+            ']'
+          )
+
+          $path = 'docs/soaversion.json'
+          $content = ($lines -join "`n") + "`n"
+          [System.IO.File]::WriteAllText((Resolve-Path $path).Path, $content, [System.Text.UTF8Encoding]::new($false))
+
+          $parsed = @(Get-Content -Path $path -Raw | ConvertFrom-Json)
+          if ($parsed.Count -ne 1 -or $parsed[0].CurrentVersion -ne $version) {
+            throw "Validation failed for $path."
+          }
+
+          @(
+            '### Updated `docs/soaversion.json`'
+            ''
+            '| Field | Value |'
+            '| --- | --- |'
+            "| CurrentVersion | ``$version`` |"
+            "| WarningStartDate | $($warningDate.ToString('u')) (+$warningDays days) |"
+            "| ExecutionEndDate | $($endDate.ToString('u')) (+$endDays days) |"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+          "CLEAN_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Commit and push to master
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add docs/soaversion.json
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "Update SOA version to ${CLEAN_VERSION}"
+          git push origin HEAD:master
